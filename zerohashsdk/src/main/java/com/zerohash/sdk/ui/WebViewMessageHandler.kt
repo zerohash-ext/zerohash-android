@@ -313,6 +313,11 @@ internal class WebViewMessageHandler(
         sendMessageToWeb("oauth-error", oauthMessage)
     }
 
+    // Only the scheme goes back: a wallet link carries a WalletConnect pairing secret.
+    fun sendExternalOpenFailed(scheme: String) {
+        sendMessageToWeb("external-open-failed", JSONObject().apply { put("scheme", scheme) })
+    }
+
     /**
      * Outbound message — uses exact [targetOrigin] (never wildcard).
      */

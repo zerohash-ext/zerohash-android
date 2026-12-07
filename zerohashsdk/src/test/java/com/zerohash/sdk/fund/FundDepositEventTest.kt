@@ -112,6 +112,42 @@ class FundDepositEventTest {
         assertEquals("name mismatch", event.accountMatchingReason)
     }
 
+    /**
+     * The ids that match the deposit to the Fund webhook. On UTXO chains the
+     * transaction id carries the output index, so it must arrive untouched.
+     */
+    @Test
+    fun keepsTheFundIds() {
+        val event = FundDepositEvent.fromJSON(
+            payload("PROCESSED")
+                .put("fundId", "fund-dep-789")
+                .put("transactionId", "8615abc-5")
+        )
+
+        assertEquals("fund-dep-789", event.fundId)
+        assertEquals("8615abc-5", event.transactionId)
+    }
+
+    /** The fund id arrives once the deposit is matched, before it is processed. */
+    @Test
+    fun keepsTheFundIdBeforeTheTransactionId() {
+        val event = FundDepositEvent.fromJSON(
+            payload("PROCESSED", "PENDING").put("fundId", "fund-dep-789")
+        )
+
+        assertEquals("fund-dep-789", event.fundId)
+        assertNull(event.transactionId)
+    }
+
+    /** Pay deposits, crypto deposits and unmatched deposits carry neither id. */
+    @Test
+    fun hasNoFundIdsWhenTheWebSendsNone() {
+        val event = FundDepositEvent.fromJSON(payload("PROCESSED"))
+
+        assertNull(event.fundId)
+        assertNull(event.transactionId)
+    }
+
     @Test
     fun toleratesAnAbsentValidationAndAbsentData() {
         val withoutValidation = FundDepositEvent.fromJSON(payload("PROCESSED"))

@@ -33,7 +33,7 @@ class ZerohashCryptoDepositsSession internal constructor(
     private val appRedirectUrl: String? = null
 ) {
     init {
-        AppRedirect.requireValid(appRedirectUrl)
+        AppRedirect.requireAppLink(appRedirectUrl)
     }
 
     @Volatile private var session: ZerohashSession? = null

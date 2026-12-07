@@ -47,7 +47,8 @@ SDK's `prod`/`cert` and renders the Fund web component + iframe.
   `crypto-withdrawal` (Crypto Withdrawals completion), `fund-withdrawal`
   (Fund Withdrawals completion — `FundWithdrawalsCompletedData`).
 - **native → web** (`window.postMessage`): `jwt` (`{token, env}`), `config`
-  (`{theme, appRedirectUrl?, oauthCallbackUri}`).
+  (`{theme, appRedirectUrl?, oauthCallbackUri}`), `external-open-failed`
+  (`{scheme}`, sent when no installed app can open an external link).
 
 ### OAuth
 
@@ -81,8 +82,8 @@ it unchanged.
 # Run unit tests
 ./gradlew :zerohashsdk:test
 
-# Build & install the demo app
-./gradlew :app:installDebug
+# Build & install the demo app (internal flavor; external = com.zerohash.externaldemo)
+./gradlew :app:installInternalDebug
 
 # Logcat
 adb logcat | grep -E "ZerohashDemo|WebView|OAuthHandler"
@@ -107,10 +108,26 @@ zerohashsdk/src/main/java/com/zerohash/sdk/
 ## Module Structure
 
 - **zerohashsdk/** — Main SDK module (library)
-- **app/** — Demo application (single-screen Fund tester)
+- **app/** — Demo application (single-screen Fund tester). Two product flavors,
+  each its own Play Console app: `internal` (`com.zerohash.mockapp`) and
+  `external` (`com.zerohash.externaldemo`).
 
 The demo app depends on the SDK via `implementation(project(":zerohashsdk"))`
 by default (see `app/build.gradle.kts`, `useJitpack`).
+
+## Building the demo app for Play (release)
+
+Use the **`build-android-release`** skill (`.claude/skills/build-android-release/`,
+run `/build-android-release`). It is the source of truth for this process:
+checkout, signing-file checks, version bump, build, signature verification and
+hand-off of the AAB for manual upload in Play Console. Don't duplicate its steps
+here.
+
+The two flavors are separate Play Console apps: `external`
+(`com.zerohash.externaldemo`, "zerohash Demo", the usual release, for testers
+with personal emails) and `internal` (`com.zerohash.mockapp`, "zerohash QA",
+for testers with zerohash emails). Release builds reject internal environments
+(gating/dev), so a release build only reaches cert and production.
 
 ## Test-only scaffolding
 

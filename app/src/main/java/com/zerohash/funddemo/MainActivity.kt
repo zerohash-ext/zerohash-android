@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS = "demo-prefs"
         private const val KEY_DEV_MODE = "devModeEnabled"
         // Declared on the SDK's AppRedirectActivity in AndroidManifest.xml.
-        private const val DEMO_APP_REDIRECT_URL = "zhdemo://redirect"
+        private const val DEMO_APP_REDIRECT_URL = "https://sdk-cdn.cert.zerohash.com/mock-app/redirect"
 
         private const val STEP_ENVIRONMENT = 0
         private const val STEP_FLOW = 1
@@ -72,24 +72,28 @@ class MainActivity : AppCompatActivity() {
     /**
      * Edge-to-edge is mandatory at targetSdk 35+ (this app targets 36), so the
      * window draws behind the system bars. Inset the header below the status bar
-     * and — the reported bug — lift the persistent footer's buttons above the
+     * and — the reported bug — lift the version bar (and with it the persistent footer's buttons) above the
      * navigation/gesture bar so they aren't clipped or untappable on devices with
      * a bottom system bar.
      */
     private fun applyWindowInsets() {
-        val footerPadBottom = binding.llFooter.paddingBottom
+        val versionBarPadBottom = binding.tvVersionBar.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             binding.root.updatePadding(top = bars.top, left = bars.left, right = bars.right)
-            binding.llFooter.updatePadding(bottom = footerPadBottom + bars.bottom)
+            binding.tvVersionBar.updatePadding(bottom = versionBarPadBottom + bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
     }
 
     private fun setupUI() {
         setupDevMode()
+
+        binding.tvVersionBar.text =
+            "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · " +
+                "${BuildConfig.FLAVOR} ${BuildConfig.BUILD_TYPE}"
 
         binding.tvBuildNote.text = if (BuildConfig.DEBUG) {
             "Debug build — all environments enabled. Gating and Dev also need the " +

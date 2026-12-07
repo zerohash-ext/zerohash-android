@@ -30,7 +30,7 @@ dependencyResolutionManagement {
 
 // app/build.gradle.kts
 dependencies {
-    implementation("com.zerohash:zerohash-android:1.8.0")
+    implementation("com.zerohash:zerohash-android:1.9.0")
 }
 ```
 
@@ -323,6 +323,14 @@ once for the same deposit. Read the outcome off `event.status` (`PROCESSED`,
 failure — that reason is the only explanation available anywhere in the stack. Do
 not treat the call itself as completion.
 
+For a Fund deposit, `event.fundId` and `event.transactionId` are the same ids as
+`FundCompletedEvent` and the Fund webhook (`fund_id`, `transaction_id`), so you
+can match an external-source deposit to the webhook the same way as a manual one.
+`fundId` arrives once the deposit is matched on-chain, and `transactionId` once it
+is processed, so an event can carry the first without the second. Neither is set
+for a Crypto Deposits session. `transactionId` is not always the chain hash: on
+UTXO chains it carries the output index (`<hash>-<vout>`).
+
 A failed transaction is a flow outcome, **not** an error. Implement both if you
 need to cover every unsuccessful path. `onFailed`, `onLoaded` and `onDeposit` have no-op
 defaults, so override them only if you use them.
@@ -363,7 +371,7 @@ Without `appRedirectUrl`, the wallet opens a zerohash page in the browser that a
 val session = ZerohashSDK.configureFund(
     jwt = jwt,
     callbacks = callbacks,
-    appRedirectUrl = "yourapp://zerohash-redirect"
+    appRedirectUrl = "https://yourapp.example/zerohash-redirect"
 )
 ```
 
@@ -377,22 +385,21 @@ Declare the link on the SDK's `AppRedirectActivity` in your `AndroidManifest.xml
             android:name="com.zerohash.sdk.ui.AppRedirectActivity"
             android:exported="true"
             tools:replace="android:exported">
-            <intent-filter>
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="yourapp" android:host="zerohash-redirect" />
+                <data android:scheme="https" android:host="yourapp.example" android:path="/zerohash-redirect" />
             </intent-filter>
         </activity>
     </application>
 </manifest>
 ```
 
-- Use an App Link (`https://`, add `android:autoVerify="true"` and your host) or a custom URL scheme (`yourapp://`).
+- The link must be an App Link (`https://`): keep `android:autoVerify="true"` on the intent filter and publish the `assetlinks.json` for that host, so Android opens your app for the link. A custom URL scheme (`yourapp://`) is refused, because some wallets block custom schemes inside their in-app browser and the user then stays on a zerohash page. `configure*` throws `IllegalArgumentException` for any link that is not `https`.
 - `AppRedirectActivity` shows nothing. It brings the SDK back to the front and finishes, so the user continues the flow where they left it.
 - Do not handle the link in one of your own activities. A `singleTask` activity, for example, clears the activities above it and closes the SDK.
 - When a wallet deposit runs in the wallet's in-app browser, the zerohash page opens this link with `zh_wallet_return=sent&zh_tx=<transaction id>` in its query once the wallet broadcast the transfer. `AppRedirectActivity` hands that to the SDK, which then shows the processing screen right away instead of waiting for the deposit to be detected. Nothing to do on your side.
-- The URL must be absolute. If it has no scheme, `configure*` throws `IllegalArgumentException`.
 
 ## Architecture
 
@@ -408,6 +415,88 @@ The SDK reports its version (`BuildConfig.SDK_VERSION`) to zerohash. Some integr
 - Release builds (JitPack and Maven Central) take the version from the git tag through `-PSDK_VERSION`.
 - A build without `-PSDK_VERSION` uses the last release tag that `HEAD` can reach (`git describe`). It uses `0.0.0-SNAPSHOT` only when git has no release tag, for example in a shallow clone.
 - A JitPack build of a commit or of a branch (for example `main-SNAPSHOT`) does not report a release version. The integrations that need a minimum version are not available for that build.
+
+## Demo app
+
+The repository includes a demo app with two product flavors. Each one is its own
+Play Console app:
+
+| Flavor | Play Console app | Package | For testers signing in with |
+|---|---|---|---|
+| `external` (the usual release) | zerohash Demo | `com.zerohash.externaldemo` | personal emails |
+| `internal` | zerohash QA | `com.zerohash.mockapp` | zerohash emails |
+
+Release builds reject internal environments (gating/dev), so they only reach
+cert and production.
+
+### Building a release for Google Play
+
+If you use Claude Code, run `/build-android-release`. The skill in
+`.claude/skills/build-android-release/` walks through every step below and
+checks each one. To do it by hand:
+
+1. **Start from the latest code.** `git checkout main && git pull --ff-only`
+   (or the branch you are releasing).
+2. **Set up the signing files.** Get the upload key from the **Zerohash Mock
+   App Android Sign Secrets (Play Console)** item in 1Password. The
+   [Mobile SDK's guide](https://seedcx.atlassian.net/wiki/spaces/PRD/pages/5029068810)
+   (Cutting a build, step 3) shows how to decode the `.jks` and create
+   `keystore.properties`. Do not use the **(Local Tests)** item. It has the debug
+   key, and Play rejects a bundle signed with it. If you cannot see the item, ask
+   the **frontend-squad** for access. You end with:
+   - `keystore.properties` at the repo root, with `storeFile`, `storePassword`,
+     `keyAlias` and `keyPassword`. It is git-ignored. Never commit it.
+   - The upload keystore `zerohash-mockapp-upload.jks`, kept **outside the
+     repo**, for example in `~/.android/`.
+
+   Set `storeFile` to the absolute path of the `.jks` on your machine, for
+   example `/Users/<you>/.android/zerohash-mockapp-upload.jks`. Don't use `~`,
+   because Gradle doesn't expand it. A file copied from a teammate may still
+   point at their home directory.
+3. **Bump the version.** Raise `versionCode` in `app/build.gradle.kts`
+   (`defaultConfig`) above the last build uploaded **to that specific Play
+   Console app**. zerohash QA and zerohash Demo have separate version histories
+   (Play Console → App bundle explorer). `versionName` can stay as-is unless you
+   want testers to see a different label. Both flavors share these values.
+4. **Build with JDK 17.** If your default JDK is another version, prefix the
+   command with `JAVA_HOME=$(/usr/libexec/java_home -v 17)`.
+
+   | Flavor | Command | Output |
+   |---|---|---|
+   | external | `./gradlew :app:bundleExternalRelease` | `app/build/outputs/bundle/externalRelease/app-external-release.aab` |
+   | internal | `./gradlew :app:bundleInternalRelease` | `app/build/outputs/bundle/internalRelease/app-internal-release.aab` |
+
+   Without `keystore.properties` the build still succeeds, but the AAB is
+   unsigned and Play Console rejects it.
+5. **Check the signature.** `jarsigner -verify <aab>` must print
+   `jar verified`, and `keytool -printcert -jarfile <aab>` must show
+   `CN=zerohash Mock App`. `./gradlew clean` deletes `build/`, so copy the AAB
+   elsewhere if you want to keep it.
+6. **Create the release in Play Console:**
+   1. Open [Play Console](https://play.google.com/console) and select the app
+      for your flavor (**zerohash Demo** or **zerohash QA**).
+   2. In the left menu go to **Test and release**, then pick the track:
+      **Testing → Internal testing** for testers, or **Production** for a public
+      release.
+   3. Click **Create new release**.
+   4. Under **App bundles**, upload the AAB. Wait for the upload to finish. If
+      Play shows an error (for example a version code that was already used, or
+      a bundle signed with the wrong key), fix it and upload again.
+   5. Check the **Release name**. Play fills it from the bundle's version
+      (for example `4 (1.3)`); edit it if you want a different label.
+   6. Add **Release notes** for the new version.
+   7. Click **Next**, review the warnings and errors, then click **Save**.
+   8. Click **Go to publishing overview** and **Send changes for review** (or
+      **Start rollout** on the internal testing track).
+   9. Wait for processing and review. There's no notification when it finishes,
+      so check the track page. Once it is live, install the build and confirm the
+      version in the bar at the bottom of the app.
+
+The bar at the bottom of the app shows the installed version (for example
+`v1.3 (4) · external release`).
+
+Uploading is manual for now. The Google Play Developer Publishing API could
+automate it, but that is not set up in this repo.
 
 ## License
 

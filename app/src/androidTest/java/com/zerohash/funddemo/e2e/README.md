@@ -97,7 +97,7 @@ problem.
 
 1. Start an emulator (API 34, Google APIs) or connect a device with network
    access.
-2. `./gradlew :app:connectedDebugAndroidTest`
+2. `./gradlew :app:connectedInternalDebugAndroidTest`
 3. Reports land in `app/build/reports/androidTests/connected/`.
 
 ## CI

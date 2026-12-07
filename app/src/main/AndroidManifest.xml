@@ -42,11 +42,14 @@
             android:name="com.zerohash.sdk.ui.AppRedirectActivity"
             android:exported="true"
             tools:replace="android:exported">
-            <intent-filter>
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="zhdemo" android:host="redirect" />
+                <data
+                    android:scheme="https"
+                    android:host="sdk-cdn.cert.zerohash.com"
+                    android:pathPrefix="/mock-app/redirect" />
             </intent-filter>
         </activity>
 

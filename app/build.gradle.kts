@@ -64,13 +64,20 @@ val zerohashSdkLabel =
     if (useJitpack) "Zerohash Fund Demo · $zerohashSdkArtifact $zerohashSdkVersion"
     else "Zerohash Fund Demo · local"
 
-// Release signing (Play Console internal testing upload key). Not committed —
-// see keystore.properties (gitignored). Falls back to unsigned if absent so
-// local debug builds keep working without it.
+// Release signing (Play Console upload key, shared by both flavors). Not
+// committed — see keystore.properties (gitignored). Falls back to unsigned if
+// absent so local debug builds keep working without it.
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
         keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+val debugKeystorePropertiesFile = rootProject.file("debug-keystore.properties")
+val debugKeystoreProperties = Properties().apply {
+    if (debugKeystorePropertiesFile.exists()) {
+        debugKeystorePropertiesFile.inputStream().use { load(it) }
     }
 }
 
@@ -80,13 +87,15 @@ android {
 
     defaultConfig {
         applicationId = "com.zerohash.mockapp"
-        minSdk = 21
+        // Play's automatic protection (enabled on both Play apps) rejects
+        // bundles with minSdk below 24. The SDK itself stays at 21.
+        minSdk = 24
         // Matches what partner apps ship. Android 15+ enforces edge-to-edge
         // from 35 up, so pinning lower here hides system-bar inset bugs that
         // every current integrator would hit.
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 6
+        versionName = "1.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -96,6 +105,14 @@ android {
     }
 
     signingConfigs {
+        if (debugKeystorePropertiesFile.exists()) {
+            getByName("debug") {
+                storeFile = file(debugKeystoreProperties.getProperty("storeFile"))
+                storePassword = debugKeystoreProperties.getProperty("storePassword")
+                keyAlias = debugKeystoreProperties.getProperty("keyAlias")
+                keyPassword = debugKeystoreProperties.getProperty("keyPassword")
+            }
+        }
         if (keystorePropertiesFile.exists()) {
             create("release") {
                 storeFile = file(keystoreProperties.getProperty("storeFile"))
@@ -103,6 +120,29 @@ android {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
             }
+        }
+    }
+
+    // Two Play Console apps from one codebase (AT-957). Each flavor is its own
+    // applicationId, so each is its own Play listing. The applicationId of a
+    // published app can never change, so don't rename these.
+    //
+    // - internal: the existing zerohash QA app. Keeps com.zerohash.mockapp,
+    //   which the Maestro flows and BrowserStack runs launch by package name.
+    // - external: the build handed to people outside zerohash.
+    //
+    // Both register the SDK's connectsdk-oauth://callback scheme (dictated by
+    // connection-service), so with both installed on one device Android asks
+    // which app should take the OAuth redirect.
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("internal") {
+            dimension = "distribution"
+            applicationId = "com.zerohash.mockapp"
+        }
+        create("external") {
+            dimension = "distribution"
+            applicationId = "com.zerohash.externaldemo"
         }
     }
 

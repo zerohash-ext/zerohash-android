@@ -12,32 +12,37 @@ import org.junit.Test
 class AppRedirectTest {
 
     @Test
-    fun `accepts an https App Link`() {
-        assertTrue(AppRedirect.isValid("https://partner.example/wallet-return"))
+    fun `tells an https App Link from every other link`() {
+        assertTrue(AppRedirect.isAppLink("https://partner.example/wallet-return"))
+        assertTrue(AppRedirect.isAppLink("HTTPS://partner.example/wallet-return"))
+        assertFalse(AppRedirect.isAppLink("partnerapp://wallet-return"))
+        assertFalse(AppRedirect.isAppLink("http://partner.example/wallet-return"))
+        assertFalse(AppRedirect.isAppLink("wallet-return"))
+        assertFalse(AppRedirect.isAppLink("partner app://wallet return"))
     }
 
     @Test
-    fun `accepts a custom scheme`() {
-        assertTrue(AppRedirect.isValid("partnerapp://wallet-return"))
-    }
-
-    @Test
-    fun `rejects a relative url`() {
-        assertFalse(AppRedirect.isValid("wallet-return"))
-    }
-
-    @Test
-    fun `rejects a url that does not parse`() {
-        assertFalse(AppRedirect.isValid("partner app://wallet return"))
+    fun `allows an https App Link`() {
+        AppRedirect.requireAppLink("https://partner.example/wallet-return")
     }
 
     @Test
     fun `allows no url`() {
-        AppRedirect.requireValid(null)
+        AppRedirect.requireAppLink(null)
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun `configure throws on an invalid url`() {
+    fun `refuses a custom scheme`() {
+        AppRedirect.requireAppLink("partnerapp://wallet-return")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `refuses a relative url`() {
+        AppRedirect.requireAppLink("wallet-return")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `configure throws on a custom scheme`() {
         ZerohashSDK.configureFund(
             jwt = "test-jwt",
             callbacks = object : FundCallbacks {
@@ -46,7 +51,7 @@ class AppRedirectTest {
                 override fun onCompleted(event: FundCompletedEvent) {}
                 override fun onEvent(event: GenericEvent) {}
             },
-            appRedirectUrl = "wallet-return"
+            appRedirectUrl = "partnerapp://wallet-return"
         )
     }
 }

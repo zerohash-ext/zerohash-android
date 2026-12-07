@@ -1,6 +1,7 @@
 package com.zerohash.sdk.ui
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
@@ -47,6 +48,7 @@ class WebViewOAuthManager(
         fun onOAuthSuccess(connectionId: String?)
         fun onOAuthError(error: String)
         fun onOAuthCancel()
+        fun onExternalOpenFailed(scheme: String)
     }
 
     var delegate: Delegate? = null
@@ -99,9 +101,12 @@ class WebViewOAuthManager(
         }
 
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             activity.startActivity(intent)
             if (BuildConfig.DEBUG) Log.d(TAG, "Opened external URL")
+        } catch (e: ActivityNotFoundException) {
+            Log.e(TAG, "No installed app can open the external URL")
+            delegate?.onExternalOpenFailed(java.net.URI(url).scheme.lowercase())
         } catch (e: Exception) {
             Log.e(TAG, "Failed to open external URL", e)
             delegate?.onOAuthError("Failed to open URL: ${e.message}")

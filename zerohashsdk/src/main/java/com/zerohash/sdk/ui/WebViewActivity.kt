@@ -476,6 +476,10 @@ class WebViewActivity : AppCompatActivity(),
         messageHandler.sendOAuthError("User cancelled")
     }
 
+    override fun onExternalOpenFailed(scheme: String) {
+        messageHandler.sendExternalOpenFailed(scheme)
+    }
+
     // Activity lifecycle
 
     override fun onNewIntent(intent: Intent?) {

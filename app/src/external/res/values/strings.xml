@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Overrides main's "zerohash QA" for the external Play app (AT-957). -->
+    <string name="app_name">zerohash Demo</string>
+</resources>

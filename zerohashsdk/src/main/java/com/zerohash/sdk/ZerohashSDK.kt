@@ -30,10 +30,10 @@ object ZerohashSDK {
      * @param allowList Hosts the embedded WebView may navigate to / load from
      * @param callbacks Callbacks for session events
      * @param appRedirectUrl Link that brings the user back to your app from another
-     *   app, such as a wallet after a WalletConnect approval: an https App Link or a
-     *   custom-scheme deep link. Declare it on [com.zerohash.sdk.ui.AppRedirectActivity].
+     *   app, such as a wallet after a WalletConnect approval. It must be an App Link
+     *   (https). Declare it on [com.zerohash.sdk.ui.AppRedirectActivity].
      *   Without it, a wallet opens a page that asks the user to return to the app.
-     * @throws IllegalArgumentException if [appRedirectUrl] is not an absolute URL
+     * @throws IllegalArgumentException if [appRedirectUrl] is not an https App Link
      * @return [ZerohashFundSession] instance ready to be presented
      *
      * Example usage:
@@ -87,10 +87,10 @@ object ZerohashSDK {
      * @param allowList Hosts the embedded WebView may navigate to / load from
      * @param callbacks Callbacks for session events
      * @param appRedirectUrl Link that brings the user back to your app from another
-     *   app, such as a wallet after a WalletConnect approval: an https App Link or a
-     *   custom-scheme deep link. Declare it on [com.zerohash.sdk.ui.AppRedirectActivity].
+     *   app, such as a wallet after a WalletConnect approval. It must be an App Link
+     *   (https). Declare it on [com.zerohash.sdk.ui.AppRedirectActivity].
      *   Without it, a wallet opens a page that asks the user to return to the app.
-     * @throws IllegalArgumentException if [appRedirectUrl] is not an absolute URL
+     * @throws IllegalArgumentException if [appRedirectUrl] is not an https App Link
      * @return [ZerohashCryptoDepositsSession] instance ready to be presented
      *
      * Example usage:
@@ -139,10 +139,10 @@ object ZerohashSDK {
      * @param allowList Hosts the embedded WebView may navigate to / load from
      * @param callbacks Callbacks for session events
      * @param appRedirectUrl Link that brings the user back to your app from another
-     *   app, such as a wallet after a WalletConnect approval: an https App Link or a
-     *   custom-scheme deep link. Declare it on [com.zerohash.sdk.ui.AppRedirectActivity].
+     *   app, such as a wallet after a WalletConnect approval. It must be an App Link
+     *   (https). Declare it on [com.zerohash.sdk.ui.AppRedirectActivity].
      *   Without it, a wallet opens a page that asks the user to return to the app.
-     * @throws IllegalArgumentException if [appRedirectUrl] is not an absolute URL
+     * @throws IllegalArgumentException if [appRedirectUrl] is not an https App Link
      * @return [ZerohashCryptoWithdrawalsSession] instance ready to be presented
      *
      * Example usage:
@@ -193,10 +193,10 @@ object ZerohashSDK {
      * @param allowList Hosts the embedded WebView may navigate to / load from
      * @param callbacks Callbacks for session events
      * @param appRedirectUrl Link that brings the user back to your app from another
-     *   app, such as a wallet after a WalletConnect approval: an https App Link or a
-     *   custom-scheme deep link. Declare it on [com.zerohash.sdk.ui.AppRedirectActivity].
+     *   app, such as a wallet after a WalletConnect approval. It must be an App Link
+     *   (https). Declare it on [com.zerohash.sdk.ui.AppRedirectActivity].
      *   Without it, a wallet opens a page that asks the user to return to the app.
-     * @throws IllegalArgumentException if [appRedirectUrl] is not an absolute URL
+     * @throws IllegalArgumentException if [appRedirectUrl] is not an https App Link
      * @return [ZerohashFundWithdrawalsSession] instance ready to be presented
      *
      * Example usage:

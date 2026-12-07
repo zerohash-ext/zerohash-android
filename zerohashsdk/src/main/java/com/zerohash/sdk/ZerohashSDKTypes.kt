@@ -320,7 +320,21 @@ data class IntegrationsDepositEvent(
      * available anywhere in the stack, so prefer it over reporting a bare id.
      */
     val accountMatchingReason: String?,
-    val rawData: JSONObject?
+    val rawData: JSONObject?,
+    /**
+     * Fund the deposit was credited to: the same `fundId` as Fund's
+     * [com.zerohash.sdk.fund.FundCompletedEvent] and the Fund webhook's `fund_id`.
+     * Set only for a Fund deposit, and only once the deposit is matched on-chain.
+     */
+    val fundId: String? = null,
+    /**
+     * Backend transaction id: the same `transactionId` as Fund's
+     * [com.zerohash.sdk.fund.FundCompletedEvent] and the Fund webhook's
+     * `transaction_id`. Set only for a Fund deposit, once it is processed, so it can
+     * be absent while [fundId] is set. Not always the chain hash: on UTXO chains it
+     * carries the output index (`<hash>-<vout>`).
+     */
+    val transactionId: String? = null
 ) {
     companion object {
         private fun JSONObject.optStringOrNull(key: String): String? =
@@ -361,7 +375,9 @@ data class IntegrationsDepositEvent(
                 amount = data?.optStringOrNull("amount"),
                 accountMatchingStatus = matchingStatus,
                 accountMatchingReason = validation?.optStringOrNull("reason"),
-                rawData = data
+                rawData = data,
+                fundId = data?.optStringOrNull("fundId"),
+                transactionId = data?.optStringOrNull("transactionId")
             )
         }
     }

@@ -592,4 +592,17 @@
             android:text="Next" />
     </LinearLayout>
 
+    <!-- Version bar: which build is this? Filled in from BuildConfig. -->
+    <TextView
+        android:id="@+id/tvVersionBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="6dp"
+        android:background="@color/surface"
+        android:textSize="11sp"
+        android:textColor="@color/text_secondary"
+        android:fontFamily="monospace" />
+
 </LinearLayout>
