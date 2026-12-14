@@ -19,9 +19,11 @@ const SOURCE = readFileSync(SRC, "utf8");
  *  host globals get-balance.js touches on the parse path. */
 const hostGlobals = () => ({ console });
 
-export function loadBalance() {
+/** `extraGlobals` supplies what the network path needs (fetch, timers) when a
+ *  test drives `run` rather than the parse layer. */
+export function loadBalance(extraGlobals = {}) {
   const module = { exports: {} };
-  const sandbox = { module, exports: module.exports, ...hostGlobals() };
+  const sandbox = { module, exports: module.exports, ...hostGlobals(), ...extraGlobals };
   // `bc()` and the entry point read `window`; self-reference keeps both benign.
   sandbox.window = sandbox;
   vm.createContext(sandbox);
@@ -83,8 +85,15 @@ export function oneCashRow(parseConnection, row) {
   return parsed.balances[0];
 }
 
-export function wallet(native) {
-  return { type: "WALLET", allowWithdrawals: true, totalBalanceInNativeCurrency: { value: native } };
+/** `available` is the native-currency available balance; omit it for a capture
+ *  that carries no available figure. */
+export function wallet(native, available) {
+  return {
+    type: "WALLET",
+    allowWithdrawals: true,
+    totalBalanceInNativeCurrency: { value: native },
+    ...(available === undefined ? {} : { availableBalanceInNativeCurrency: { value: available } })
+  };
 }
 
 export function lent(native) {
@@ -93,4 +102,51 @@ export function lent(native) {
     allowWithdrawals: false,
     totalBalanceInNativeCurrency: { value: native }
   };
+}
+
+// ─── run(): the network path ─────────────────────────────────────────────────
+
+/** One row of the availability response: an asset and its accounts. */
+export function availabilityEdge(symbol, accounts) {
+  return { node: { asset: { asset: { displaySymbol: symbol }, accounts } } };
+}
+
+export function availabilityResponse(edges, { hasNextPage = false } = {}) {
+  return { data: { viewer: { spotPositions: { edges, pageInfo: { hasNextPage } } } } };
+}
+
+export function cryptoAccount(total, available, allowWithdrawals = true) {
+  return { allowWithdrawals, totalBalance: { value: total }, availableBalance: { value: available } };
+}
+
+/**
+ * Runs get-balance.js against canned responses. `crypto` and `cash` are the rows
+ * the page queries return; `availability` is the body of our own availability
+ * query, or a function that throws to simulate a failed request, and
+ * `availabilityStatus` its HTTP status.
+ */
+export async function runBalance({
+  crypto = [], cash = [], availability, availabilityStatus = 200, cryptoStatus = 200, telemetry
+}) {
+  const json = (body, status = 200) => ({
+    status,
+    headers: { get: (name) => (name === "content-type" ? "application/json" : null) },
+    text: async () => JSON.stringify(body)
+  });
+  const fetch = async (url, opts) => {
+    if (opts.method === "POST") {
+      return json(typeof availability === "function" ? availability() : availability, availabilityStatus);
+    }
+    if (url.includes("operationName=CryptoQuery")) return json(cryptoResponse(crypto), cryptoStatus);
+    return json(cashResponse(cash));
+  };
+  const { run } = loadBalance({ fetch, AbortController, setTimeout, clearTimeout, __zhTelemetry: telemetry });
+  const spec = (operationName, field) => ({
+    operationName, field, sha256Hash: "hash", query: null, variables: { nativeCurrency: "USD" }
+  });
+  const result = await run(
+    { ops: ["CryptoQuery", "CashQuery"] },
+    { CryptoQuery: spec("CryptoQuery", "cryptoAssets"), CashQuery: spec("CashQuery", "cashAssets") }
+  );
+  return result.balances;
 }

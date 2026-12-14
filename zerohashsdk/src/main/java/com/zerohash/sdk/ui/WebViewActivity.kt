@@ -24,6 +24,7 @@ import com.zerohash.sdk.ZerohashAllowList
 import com.zerohash.sdk.oauth.OAuthCallbackUri
 import com.zerohash.sdk.oauth.OAuthHandler
 import com.zerohash.sdk.internal.Constants
+import com.zerohash.sdk.internal.LoaderBrand
 import com.zerohash.sdk.internal.padForSystemBarsAndKeyboard
 import com.zerohash.sdk.automation.AutomationBridge
 import org.json.JSONObject
@@ -37,10 +38,12 @@ import org.json.JSONObject
 class WebViewActivity : AppCompatActivity(),
     WebViewMessageHandler.Delegate,
     WebViewOAuthManager.Delegate,
+    WebViewLoadingManager.Delegate,
     AppRedirectTarget {
 
     companion object {
         private const val TAG = "WebViewActivity"
+        private const val LOAD_FAILED_MESSAGE = "Failed to load"
 
         // Intent extras
         const val EXTRA_URL = "extra_url"
@@ -113,6 +116,7 @@ class WebViewActivity : AppCompatActivity(),
     private lateinit var messageHandler: WebViewMessageHandler
     private lateinit var oauthManager: WebViewOAuthManager
     private lateinit var oauthHandler: OAuthHandler
+    private lateinit var loadingManager: WebViewLoadingManager
 
     private var isDarkMode = false
     private var callbackHandler: CallbackHandler? = null
@@ -267,6 +271,17 @@ class WebViewActivity : AppCompatActivity(),
 
             container.addView(webView)
 
+            loadingManager = WebViewLoadingManager(
+                context = this,
+                brand = LoaderBrand.resolve(jwt, Uri.parse(url).fragment),
+                isDarkMode = isDarkMode,
+                loadingText = ""
+            ).apply {
+                delegate = this@WebViewActivity
+            }
+            container.addView(loadingManager.getView())
+            loadingManager.startAnimation()
+
             if (BuildConfig.DEBUG) Log.d(TAG, "Loading URL")
             webView.loadUrl(url)
         } catch (e: Exception) {
@@ -414,11 +429,27 @@ class WebViewActivity : AppCompatActivity(),
 
     override fun onContentReady() {
         if (BuildConfig.DEBUG) Log.d(TAG, "Content ready")
+        loadingManager.hide()
         callbackHandler?.handleLoaded()
         // Also emitted as a generic event, matching zerohash-ios: hosts that read
         // APP_LOADED off onEvent before onLoaded existed keep working, and the two
         // platforms report the same thing.
         callbackHandler?.handleEvent(EVENT_APP_LOADED, null)
+    }
+
+    override fun onContentTimeout() {
+        Log.w(TAG, "The web content did not load in time")
+        loadingManager.showError(LOAD_FAILED_MESSAGE)
+    }
+
+    override fun onRetry() {
+        loadingManager.showLoading()
+        webView.reload()
+    }
+
+    override fun onLoadingClose() {
+        callbackHandler?.handleClose()
+        finish()
     }
 
     override fun onNavigate(url: String, mobileTarget: String?) {
@@ -533,6 +564,9 @@ class WebViewActivity : AppCompatActivity(),
         AppRedirectTargets.unregister(this)
         try {
             automationBridge?.dispose()
+            if (::loadingManager.isInitialized) {
+                loadingManager.stopAnimation()
+            }
             if (::oauthHandler.isInitialized) {
                 oauthHandler.clear()
             }

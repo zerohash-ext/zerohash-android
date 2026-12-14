@@ -73,33 +73,69 @@ function stakedPercent(node) {
   return Number.isFinite(decimal) ? String(decimal * 100) : null;
 }
 
-// Share of a cash asset that is locked — currently funds lent through DeFi Lend.
-// Lent funds cannot be withdrawn or spent, and the lent account's balance is NOT
-// deducted from its sibling, so the only signal is the per-account
-// `allowWithdrawals` split. Uses native-currency values because cash accounts
-// carry no crypto balance; the ratio is dimensionless, so it holds for `amount`
-// and `notional` alike.
-//
-// Reported through `totalStakedPercent` because that field already means "the
-// slice you cannot withdraw". Null when nothing is locked or the breakdown is
-// missing.
-function lockedPercent(node) {
+function nativeValue(account, field) {
+  const raw = ((account || {})[field] || {}).value;
+  return raw != null ? parseFloat(raw) : NaN;
+}
+
+// Splits a cash asset's accounts into the locked share (funds lent through DeFi
+// Lend, reported through `totalStakedPercent`) and the share still held after
+// pending sends. Uses native-currency values because cash accounts carry no
+// crypto balance; the ratios are dimensionless.
+function splitLockedAndPendingShares(node) {
   const accounts = node.asset.accounts;
-  if (!Array.isArray(accounts)) return null;
+  if (!Array.isArray(accounts)) return { percent: null, keep: 1 };
 
   let total = 0;
   let locked = 0;
+  let pending = 0;
   for (const account of accounts) {
-    const raw = ((account || {}).totalBalanceInNativeCurrency || {}).value;
-    const value = raw != null ? parseFloat(raw) : NaN;
+    const value = nativeValue(account, "totalBalanceInNativeCurrency");
     // Skipped, not counted as zero — a zero in the total overstates the locked share.
     if (!Number.isFinite(value)) continue;
     total += value;
-    if (account.allowWithdrawals === false) locked += value;
+    if (account.allowWithdrawals === false) {
+      locked += value;
+      continue;
+    }
+    const available = nativeValue(account, "availableBalanceInNativeCurrency");
+    if (Number.isFinite(available) && available < value) {
+      pending += value - Math.max(available, 0);
+    }
   }
 
-  if (total <= 0 || locked <= 0) return null;
-  return String((locked / total) * 100);
+  const remaining = total - pending;
+  return {
+    percent: locked > 0 && remaining > 0 ? String(Math.min((locked / remaining) * 100, 100)) : null,
+    keep: total > 0 ? remaining / total : 1
+  };
+}
+
+// Writes at most 8 decimal places. It rounds to the 15 digits a float holds,
+// then cuts at 8 places, so a float error such as 0.28999999999999998 reads as
+// 0.29 before the cut. When the digits after the 8th place are all 9 up to the
+// 15th digit, the result can go up by one unit, as 12345.99999999999 does. From
+// 1,000,000 a float holds fewer than 8 places, so the last place is the nearest
+// value.
+function truncatedDecimal(value) {
+  const text = value < 1e-6 ? value.toFixed(15) : value.toPrecision(15);
+  if (text.indexOf("e") !== -1) return String(Math.floor(value));
+  const pointIndex = text.indexOf(".");
+  if (pointIndex === -1) return text;
+  return text.slice(0, pointIndex + 9).replace(/\.?0+$/, "");
+}
+
+function scaleBalance(balance, keep) {
+  if (!(keep < 1)) return balance;
+  const kept = Math.max(keep, 0);
+  return Object.assign({}, balance, {
+    amount: truncatedDecimal(parseFloat(balance.amount) * kept),
+    notional: truncatedDecimal(parseFloat(balance.notional) * kept)
+  });
+}
+
+function isEmptyBalance(balance) {
+  return parseFloat(balance.amount) === 0 && parseFloat(balance.notional) === 0;
 }
 
 // Parses a folded GraphQL response connection into balances.
@@ -130,18 +166,18 @@ function parseConnection(folded, field, op, displayCurrency) {
     if (!asset || typeof asset !== "object") continue; // drops TiersCurrency/malformed
     const amount = (node.totalBalanceCrypto || {}).amount || "0";
     const notional = (node.totalBalanceFiat || {}).amount || "0";
-    if (parseFloat(amount) === 0 && parseFloat(notional) === 0) continue;
-    const staked = field === "cryptoAssets" ? stakedPercent(node) : lockedPercent(node);
-    balances.push({
+    const cash = field === "cryptoAssets" ? null : splitLockedAndPendingShares(node);
+    const balance = scaleBalance({
       key: asset.displaySymbol || asset.platformName || "",
       label: asset.name || "",
       amount: amount,
       notional: notional,
       currency: currency,
-      totalStakedPercent: staked,
+      totalStakedPercent: cash ? cash.percent : stakedPercent(node),
       precision: null,
       extractedAt: now
-    });
+    }, cash ? cash.keep : 1);
+    if (!isEmptyBalance(balance)) balances.push(balance);
   }
   return { status: "complete", balances: balances, currency: currency };
 }
@@ -175,6 +211,26 @@ async function fetchWithTimeout(url, opts, timeoutMs, op) {
 
 const REPLAY_TIMEOUT_MS = 8000;
 
+// POSTs a full query document. Throws CHALLENGE_PRESENT on a Cloudflare
+// challenge, which the native runner retries on.
+async function postGraphQL(operationName, query, variables) {
+  const url = "https://www.coinbase.com/graphql/query?operationName=" + encodeURIComponent(operationName);
+  const resp = await fetchWithTimeout(url, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json",
+      "x-apollo-operation-name": operationName,
+      "apollo-require-preflight": "true"
+    },
+    body: JSON.stringify({ operationName: operationName, query: query, variables: variables || {} })
+  }, REPLAY_TIMEOUT_MS, operationName);
+  const text = await resp.text();
+  if (isChallenge(resp.status, resp.headers, text)) throw new Error("CHALLENGE_PRESENT");
+  return { folded: decodeBody(text, resp.headers.get("content-type")), headers: resp.headers, status: resp.status };
+}
+
 async function replay(spec) {
   const base = "https://www.coinbase.com/graphql/query?operationName=" + encodeURIComponent(spec.operationName);
   // Persisted-query GET.
@@ -207,21 +263,131 @@ async function replay(spec) {
   if (!spec.query) {
     throw new Error("BALANCES_INDETERMINATE: " + spec.operationName + " — could not load a complete response");
   }
-  resp = await fetchWithTimeout(base, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json",
-      "x-apollo-operation-name": spec.operationName,
-      "apollo-require-preflight": "true"
-    },
-    body: JSON.stringify({ operationName: spec.operationName, query: spec.query, variables: spec.variables || {} })
-  }, REPLAY_TIMEOUT_MS, spec.operationName);
-  text = await resp.text();
-  if (isChallenge(resp.status, resp.headers, text)) throw new Error("CHALLENGE_PRESENT");
-  folded = decodeBody(text, resp.headers.get("content-type"));
-  return { folded: folded, headers: resp.headers, status: resp.status };
+  return postGraphQL(spec.operationName, spec.query, spec.variables);
+}
+
+const AVAILABILITY_OPERATION = "SpotPositionsAvailabilityQuery";
+const AVAILABILITY_QUERY = "query " + AVAILABILITY_OPERATION +
+  " { viewer { spotPositions(first: 500, cashFilter: CASH_FILTER_NON_CASH) { edges { node { asset {" +
+  " ... on ViewerAsset { asset { displaySymbol platformName }" +
+  " accounts { allowWithdrawals totalBalance { value } availableBalance { value } } } } } }" +
+  " pageInfo { hasNextPage } } } }";
+
+const AMBIGUOUS_ASSET_ACCOUNTS = [];
+
+// Every failure, a 403 or 429 included, is BALANCES_INDETERMINATE and never
+// CHALLENGE_PRESENT: this request has no page for the user to solve.
+async function fetchAccountAvailability() {
+  const folded = await postGraphQL(AVAILABILITY_OPERATION, AVAILABILITY_QUERY)
+    .then(
+      function (posted) {
+        return posted.folded;
+      },
+      function () {
+        return null;
+      }
+    );
+  const positions = (((folded || {}).data || {}).viewer || {}).spotPositions || {};
+  const edges = positions.edges;
+  if (!Array.isArray(edges) || (folded.errors && folded.errors.length)) {
+    throw new Error("BALANCES_INDETERMINATE: " + AVAILABILITY_OPERATION + " — could not load account availability");
+  }
+
+  const accountsByKey = new Map();
+  for (const edge of edges) {
+    const viewerAsset = ((edge || {}).node || {}).asset || {};
+    const key = (viewerAsset.asset || {}).displaySymbol || (viewerAsset.asset || {}).platformName;
+    if (!key || !Array.isArray(viewerAsset.accounts)) continue;
+    accountsByKey.set(key, accountsByKey.has(key) ? AMBIGUOUS_ASSET_ACCOUNTS : viewerAsset.accounts);
+  }
+  return {
+    accountsByKey: accountsByKey,
+    hasMorePositions: (positions.pageInfo || {}).hasNextPage === true
+  };
+}
+
+function isPlainDecimal(value) {
+  return typeof value === "string" && /^\d+(\.\d+)?$/.test(value);
+}
+
+// Exact subtraction on decimal strings, clamped at "0". Digit by digit because
+// older WebViews have no BigInt.
+function subtractDecimal(minuend, subtrahend) {
+  if (!isPlainDecimal(minuend) || !isPlainDecimal(subtrahend)) return minuend;
+  const minuendParts = minuend.split(".");
+  const subtrahendParts = subtrahend.split(".");
+  const integerLength = Math.max(minuendParts[0].length, subtrahendParts[0].length);
+  const fractionLength = Math.max((minuendParts[1] || "").length, (subtrahendParts[1] || "").length);
+  const minuendDigits = minuendParts[0].padStart(integerLength, "0") +
+    (minuendParts[1] || "").padEnd(fractionLength, "0");
+  const subtrahendDigits = subtrahendParts[0].padStart(integerLength, "0") +
+    (subtrahendParts[1] || "").padEnd(fractionLength, "0");
+  if (minuendDigits <= subtrahendDigits) return "0";
+  let difference = "";
+  let borrow = 0;
+  for (let index = minuendDigits.length - 1; index >= 0; index--) {
+    let digit = minuendDigits.charCodeAt(index) - subtrahendDigits.charCodeAt(index) - borrow;
+    borrow = digit < 0 ? 1 : 0;
+    if (borrow) digit += 10;
+    difference = digit + difference;
+  }
+  const whole = difference.slice(0, integerLength).replace(/^0+(?=\d)/, "");
+  const fraction = difference.slice(integerLength).replace(/0+$/, "");
+  return fraction ? whole + "." + fraction : whole;
+}
+
+function isNegativeDecimal(value) {
+  return typeof value === "string" && /^-\d+(\.\d+)?$/.test(value);
+}
+
+function isMalformedDecimal(value) {
+  return typeof value === "string" && !isPlainDecimal(value);
+}
+
+function pendingAmount(account) {
+  if (!account || account.allowWithdrawals === false) return "0";
+  const total = (account.totalBalance || {}).value;
+  const reported = (account.availableBalance || {}).value;
+  const available = isNegativeDecimal(reported) ? "0" : reported;
+  if (isPlainDecimal(total) && isPlainDecimal(available)) return subtractDecimal(total, available);
+  if (isMalformedDecimal(total) || isMalformedDecimal(available)) {
+    bc("availability", "account balance is not a plain decimal, left uncorrected");
+  }
+  return "0";
+}
+
+function withoutPendingSendsOnRow(balance, accounts) {
+  const pendingAmounts = accounts.map(pendingAmount).filter(function (pending) {
+    return pending !== "0";
+  });
+  if (pendingAmounts.length === 0) return balance;
+  if (!isPlainDecimal(balance.amount)) {
+    bc("availability", "amount is not a plain decimal, left uncorrected");
+    return balance;
+  }
+  const amount = pendingAmounts.reduce(subtractDecimal, balance.amount);
+  const kept = parseFloat(amount) / parseFloat(balance.amount);
+  return Object.assign({}, balance, {
+    amount: amount,
+    notional: truncatedDecimal(parseFloat(balance.notional) * (Number.isFinite(kept) ? kept : 0))
+  });
+}
+
+// A row with no accounts in the availability response keeps its balance, unless
+// Coinbase has more positions than the page: its accounts may be on a page that
+// was not read.
+function withoutPendingSends(balances, availability) {
+  const corrected = [];
+  for (const balance of balances) {
+    const accounts = availability.accountsByKey.get(balance.key);
+    if (accounts === undefined && availability.hasMorePositions) {
+      throw new Error("BALANCES_INDETERMINATE: " + AVAILABILITY_OPERATION +
+        " — an asset is not in the first page of positions");
+    }
+    const row = accounts === undefined ? balance : withoutPendingSendsOnRow(balance, accounts);
+    if (!isEmptyBalance(row)) corrected.push(row);
+  }
+  return corrected;
 }
 
 // Replays every op in `params.ops` (or the single legacy `params.op`) from the
@@ -242,7 +408,14 @@ async function run(params, queries) {
     ? params.ops
     : (params && params.op ? [params.op] : []);
   if (ops.length === 0) throw new Error("BALANCES_INDETERMINATE: no ops — could not load a complete response");
-  const balances = [];
+  // Started before the replays so it overlaps them within the native budget.
+  let availability = null;
+  if (ops.some(function (op) { return queries && queries[op] && queries[op].field === "cryptoAssets"; })) {
+    bc("availability", AVAILABILITY_OPERATION);
+    availability = fetchAccountAvailability();
+    availability.catch(function () {});
+  }
+  const parts = [];
   for (const op of ops) {
     const spec = queries && queries[op];
     if (!spec) throw new Error("BALANCES_INDETERMINATE: " + op + " — could not load a complete response");
@@ -255,7 +428,15 @@ async function run(params, queries) {
     if (parsed.status !== "complete") {
       throw new Error("BALANCES_INDETERMINATE: " + op + " — could not load a complete response");
     }
-    for (const b of parsed.balances) balances.push(b);
+    parts.push({ field: spec.field, balances: parsed.balances });
+  }
+
+  const balances = [];
+  for (const part of parts) {
+    const rows = part.field === "cryptoAssets" && part.balances.length > 0
+      ? withoutPendingSends(part.balances, await availability)
+      : part.balances;
+    for (const b of rows) balances.push(b);
   }
   return { balances: balances };
 }
@@ -264,7 +445,7 @@ async function run(params, queries) {
 // In Node (vm shim) `module` is provided, so we publish exports and bail; the
 // IIFE's return value is unused there.
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { foldMultipart, parseConnection, deepMerge, run };
+  module.exports = { foldMultipart, parseConnection, deepMerge, run, subtractDecimal };
   return null;
 }
 

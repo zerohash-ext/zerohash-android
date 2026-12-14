@@ -19,9 +19,4 @@ internal object Constants {
 
     // Dark theme colors
     const val COLOR_DARK_BACKGROUND = 0xFF111113.toInt()
-
-    // Loading dot colors (yellow gradient)
-    const val COLOR_DOT_1 = 0xFFFCFC99.toInt()
-    const val COLOR_DOT_2 = 0xFFF2F07D.toInt()
-    const val COLOR_DOT_3 = 0xFFF0D53E.toInt()
 }

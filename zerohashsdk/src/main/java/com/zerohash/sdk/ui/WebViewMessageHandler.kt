@@ -31,7 +31,7 @@ import com.zerohash.sdk.oauth.OAuthCallbackUri
  * sessions talk to `sdk-cdn.zerohash.com`.
  *
  * The bridge contract matches the zerohash mobile web app:
- * inbound (web→native) `page-ready`, `content-ready`, `navigate`, `close`,
+ * inbound (web→native) `page-ready`, `content-ready`, `content-timeout`, `navigate`, `close`,
  * `error`, `event`, `deposit`, `deposit-status`, `crypto-deposit`,
  * `crypto-withdrawal`, `fund-withdrawal`, `transaction-failed`;
  * outbound (native→web) `jwt`, `config`.
@@ -53,6 +53,7 @@ internal class WebViewMessageHandler(
     companion object {
         private const val TAG = "WebViewMessageHandler"
         const val INTERFACE_NAME = "NativeAndroid"
+        private const val EVENT_CONTENT_TIMEOUT = "content-timeout"
 
         /** Wire role marking an inbound scraping-bridge request (`ZeroAuthRequest`). */
         private const val ROLE_HOST = "zeroauth-host"
@@ -83,6 +84,7 @@ internal class WebViewMessageHandler(
 
     interface Delegate {
         fun onContentReady()
+        fun onContentTimeout()
         fun onNavigate(url: String, mobileTarget: String?)
         fun onSessionClose()
 
@@ -134,6 +136,7 @@ internal class WebViewMessageHandler(
             when (type) {
                 "page-ready" -> handlePageReady()
                 "content-ready" -> handleContentReady()
+                "content-timeout" -> handleContentTimeout(json)
                 "navigate" -> handleNavigate(data)
                 "close" -> handleClose()
                 "error" -> handleError(data)
@@ -161,6 +164,14 @@ internal class WebViewMessageHandler(
     private fun handleContentReady() {
         webView.post {
             delegate?.onContentReady()
+        }
+    }
+
+    private fun handleContentTimeout(message: JSONObject) {
+        val details = JSONObject(message.toString()).apply { remove("type") }
+        webView.post {
+            callbackHandler.handleEvent(EVENT_CONTENT_TIMEOUT, details)
+            delegate?.onContentTimeout()
         }
     }
 
