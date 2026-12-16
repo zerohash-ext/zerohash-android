@@ -62,6 +62,10 @@
 
   var STEP_PREVIOUS_TRANSFER = '[data-testid="step-previousTransfer-active"]';
 
+  var STEP_DEVICE_MISMATCH = '[data-testid="step-deviceMismatch-active"]';
+  var STEP_RISK_OVERVIEW = '[data-testid="step-overview-active"]';
+  var POLICY_RESTRICTION = '[data-testid^="policy-restriction-enforcer"]';
+
   var STEP_WBL_HOLD = '[data-testid="step-wblHoldStep-active"]';
 
   // Terminal "Transfer canceled" screen
@@ -141,6 +145,9 @@
     RISK_SCAM_INTRO: RISK_SCAM_INTRO,
     RISK_CANCEL_TRANSFER: RISK_CANCEL_TRANSFER,
     STEP_PREVIOUS_TRANSFER: STEP_PREVIOUS_TRANSFER,
+    STEP_DEVICE_MISMATCH: STEP_DEVICE_MISMATCH,
+    STEP_RISK_OVERVIEW: STEP_RISK_OVERVIEW,
+    POLICY_RESTRICTION: POLICY_RESTRICTION,
     STEP_WBL_HOLD: STEP_WBL_HOLD,
     STEP_USER_CANCELLATION: STEP_USER_CANCELLATION,
     CURRENCY_INPUT: CURRENCY_INPUT,
@@ -381,8 +388,8 @@
   // stall openSendModal for its full budget on a page that looked idle.
   //
   // No click-through fallback: it would hide a /send that stopped mounting.
-  async function enterSendFlow() {
-    await awaitRecipientOrPendingBlock();
+  async function enterSendFlow(blockingComponentIds) {
+    await awaitRecipientOrPendingBlock(blockingComponentIds);
     bc("send-entry", "deep-link");
   }
 
@@ -396,6 +403,14 @@
   // an English account. The reported shape is unchanged, with every value null.
   function readPendingTransfer() {
     return { amount: null, recipient: null, completeBefore: null };
+  }
+
+  function accountActionRequiredError(componentIds) {
+    var requirement = "unknown";
+    if (componentIds.length > 0) requirement = componentIds.join(",");
+    var e = new Error("withdraw/account-action-required: " + requirement);
+    e.zhAccountActionRequired = true;
+    return e;
   }
 
   function fundsNotAvailableError() {
@@ -412,10 +427,21 @@
     return window.__zhCoinbaseIdv || null;
   }
 
-  async function idvBlockedReasonForAction(action) {
+  async function readSendAuthorization() {
     var gate = idvGate();
     if (!gate) return null;
-    return await gate.blockedReasonForAction(action);
+    return await gate.readAuthorization("sends");
+  }
+
+  async function idvBlockedReasonForSend(authorization) {
+    var gate = idvGate();
+    if (!gate || !authorization) return null;
+    return await gate.blockedReasonForAuthorization("sends", authorization);
+  }
+
+  function blockingComponentIdsOf(authorization) {
+    if (!authorization) return [];
+    return authorization.componentIds;
   }
 
   async function idvBlockedReasonFromDom() {
@@ -436,7 +462,32 @@
   // the blocking "Review pending transfer" screen instead. Race the two so we
   // recognize the block immediately rather than timing out on the missing
   // recipient input; on the block, throw with the prior transfer's details.
-  async function awaitRecipientOrPendingBlock() {
+  function isRiskOverviewPresent() {
+    if (!queryVisible(SEL.STEP_RISK_OVERVIEW)) return false;
+    if (queryVisible(SEL.RISK_START_CHALLENGE)) return true;
+    return !!queryVisible(SEL.RISK_CANCEL_TRANSFER);
+  }
+
+  function readBlockedSendEntry() {
+    if (queryVisible(SEL.STEP_PREVIOUS_TRANSFER)) return "pending-transfer";
+    if (queryVisible(SEL.STEP_DEVICE_MISMATCH)) return "device-mismatch";
+    if (isRiskOverviewPresent()) return "risk-overview";
+    if (queryVisible(SEL.POLICY_RESTRICTION)) return "policy-restriction";
+    if (isHoldModalPresent()) return "funds-not-available";
+    return null;
+  }
+
+  function blockedSendEntryError(entry, blockingComponentIds) {
+    if (entry === "policy-restriction") {
+      bc("send-entry", entry + ":" + blockingComponentIds.join(","));
+      return accountActionRequiredError(blockingComponentIds);
+    }
+    bc("send-entry", entry);
+    if (entry === "funds-not-available") return fundsNotAvailableError();
+    return pendingTransferError(readPendingTransfer());
+  }
+
+  async function awaitRecipientOrPendingBlock(blockingComponentIds) {
     // Match the recipient by DOM PRESENCE (querySelector), mirroring the original
     // waitForElement wait — it can mount before our isVisible heuristic considers
     // it visible, so a visibility-gated race would spuriously time out. The block
@@ -444,8 +495,8 @@
     var deadline = Date.now() + 15000;
     for (;;) {
       if (document.querySelector(SEL.RECIPIENT_INPUT)) return;
-      if (queryVisible(SEL.STEP_PREVIOUS_TRANSFER)) throw pendingTransferError(readPendingTransfer());
-      if (isHoldModalPresent()) throw fundsNotAvailableError();
+      var blockedEntry = readBlockedSendEntry();
+      if (blockedEntry) throw blockedSendEntryError(blockedEntry, blockingComponentIds);
       if (Date.now() >= deadline) {
         var idvReason = await idvBlockedReasonFromDom();
         if (idvReason) throw idvBlockedError(idvReason);
@@ -1685,7 +1736,8 @@
       // Current phase, for the catch's diagnostic.
       var phase = "open-send-modal";
       try {
-        var idvReason = await idvBlockedReasonForAction("sends");
+        var sendAuthorization = await readSendAuthorization();
+        var idvReason = await idvBlockedReasonForSend(sendAuthorization);
         if (idvReason) throw idvBlockedError(idvReason);
         // Capture this send's commit response; drop any prior send's first.
         installCommitInterceptor();
@@ -1693,7 +1745,7 @@
         openSendGuard();
         var details = await runPreSubmit((async function () {
           phase = bc("open-send-modal");
-          await enterSendFlow();
+          await enterSendFlow(blockingComponentIdsOf(sendAuthorization));
           phase = bc("enter-recipient");
           await enterRecipient(params.address);
           await runSelectionPhase(params);
@@ -1733,6 +1785,9 @@
         }
         if (e && e.zhIdvBlocked) {
           return { state: "rejected", reason: e.zhIdvReason };
+        }
+        if (e && e.zhAccountActionRequired) {
+          return { state: "rejected", reason: "account_action_required" };
         }
         if (e && e.zhFundsNotAvailable) {
           return fundsNotAvailableRejection();
@@ -1774,7 +1829,8 @@
       humanClick: humanClick,
       plainClick: plainClick,
       readActiveStep: readActiveStep,
-      failureContext: failureContext
+      failureContext: failureContext,
+      enterSendFlow: enterSendFlow
     }
   };
 })();

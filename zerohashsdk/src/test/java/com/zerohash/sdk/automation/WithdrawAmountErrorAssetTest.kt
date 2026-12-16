@@ -97,12 +97,12 @@ class WithdrawAmountErrorAssetTest {
     fun thePendingTransferDecisionStaysOnItsTestid() {
         // The outcome is raised off the step's testid; no rendered text takes part.
         val race = slice(
-            "async function awaitRecipientOrPendingBlock(",
+            "function readBlockedSendEntry(",
             "async function typeRecipientAddress(",
         )
         assertTrue(
             "the block must be decided by the testid",
-            race.contains("if (queryVisible(SEL.STEP_PREVIOUS_TRANSFER)) throw pendingTransferError("),
+            race.contains("if (queryVisible(SEL.STEP_PREVIOUS_TRANSFER)) return \"pending-transfer\""),
         )
     }
 

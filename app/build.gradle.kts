@@ -94,8 +94,8 @@ android {
         // from 35 up, so pinning lower here hides system-bar inset bugs that
         // every current integrator would hit.
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.4"
+        versionCode = 9
+        versionName = "1.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

@@ -36,7 +36,7 @@ class CoinbaseIdvBlockAssetTest {
     fun mapsEachFlowToTheActionCoinbaseExpects() {
         assertTrue(
             "our deposit drives Coinbase's SEND flow",
-            withdrawJs.contains("""idvBlockedReasonForAction("sends")"""),
+            withdrawJs.contains("""gate.readAuthorization("sends")"""),
         )
         assertTrue(
             "our withdrawal needs a Coinbase RECEIVE address",
@@ -214,7 +214,7 @@ class CoinbaseIdvBlockAssetTest {
 
     @Test
     fun withdrawClassifiesTheBlockOnlyAfterTheRecipientWaitExpired() {
-        val race = withdrawJs.substringAfter("async function awaitRecipientOrPendingBlock()")
+        val race = withdrawJs.substringAfter("async function awaitRecipientOrPendingBlock(")
             .substringBefore("\n  }")
         assertTrue(
             "the block check belongs in the deadline branch",
@@ -261,10 +261,10 @@ class CoinbaseIdvBlockAssetTest {
     @Test
     fun bothFlowsCheckBeforeDrivingAnyUi() {
         val start = withdrawJs.substringAfter("start: async function (params)")
-            .substringBefore("await enterSendFlow()")
+            .substringBefore("await enterSendFlow(")
         assertTrue(
             "a blocked account must not spend the 6s grace plus 15s recipient wait",
-            start.contains("idvBlockedReasonForAction"),
+            start.contains("idvBlockedReasonForSend"),
         )
 
         val run = depositJs.substringAfter("async function run()")

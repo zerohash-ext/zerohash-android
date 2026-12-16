@@ -45,21 +45,21 @@ class CoinbaseDeepLinkEntryTest {
             .substringBefore("continue:")
         assertTrue(
             "start must call enterSendFlow()",
-            start.contains("await enterSendFlow()"),
+            start.contains("await enterSendFlow("),
         )
         assertTrue(
             "start must not call openSendModal() directly — that skips the deep-link path",
-            !start.contains("await openSendModal()"),
+            !start.contains("await openSendModal("),
         )
     }
 
     @Test
     fun enterSendFlowWaitsForTheStepAndDoesNotClickThrough() {
-        val fn = code(withdraw).substringAfter("async function enterSendFlow()")
+        val fn = code(withdraw).substringAfter("async function enterSendFlow(")
             .substringBefore("\n  }")
         assertTrue(
             "enterSendFlow must wait for the deep-landed recipient step",
-            fn.contains("awaitRecipientOrPendingBlock()"),
+            fn.contains("awaitRecipientOrPendingBlock("),
         )
         assertTrue(
             "enterSendFlow must not click through — the openers are gone",
@@ -69,7 +69,7 @@ class CoinbaseDeepLinkEntryTest {
 
     @Test
     fun enterSendFlowDoesNotSwallowTheFailure() {
-        val fn = code(withdraw).substringAfter("async function enterSendFlow()")
+        val fn = code(withdraw).substringAfter("async function enterSendFlow(")
             .substringBefore("\n  }")
         assertTrue("enterSendFlow must not catch", !fn.contains("catch"))
     }

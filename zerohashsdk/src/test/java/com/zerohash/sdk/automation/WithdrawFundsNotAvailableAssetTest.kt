@@ -28,8 +28,8 @@ class WithdrawFundsNotAvailableAssetTest {
 
     @Test
     fun racesTheHoldStepAgainstTheRecipientField() {
-        val race = js.substringAfter("async function awaitRecipientOrPendingBlock()")
-            .substringBefore("\n  }")
+        val race = js.substringAfter("function readBlockedSendEntry(")
+            .substringBefore("async function awaitRecipientOrPendingBlock(")
         assertTrue(
             "the recipient wait must check for the hold step",
             race.contains("isHoldModalPresent()"),

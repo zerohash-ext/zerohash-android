@@ -18,6 +18,7 @@
   var AUTHORIZATION_BLOCKED_ON_IDV = "blocked-on-idv";
   var AUTHORIZATION_CLEAR = "clear";
   var AUTHORIZATION_UNKNOWN = "unknown";
+  var AUTHORIZATION_OTHER_REQUIREMENT = "other-requirement";
 
   var REQUEST_TIMEOUT_MS = 5000;
   var COINBASE_CLIENT_HEADERS = { accept: "application/json", "x-cb-platform": "web" };
@@ -89,6 +90,17 @@
     return false;
   }
 
+  function componentIdsOf(nextSteps) {
+    var componentIds = [];
+    if (!Array.isArray(nextSteps)) return componentIds;
+    for (var i = 0; i < nextSteps.length; i++) {
+      if (nextSteps[i] && typeof nextSteps[i].component_id === "string") {
+        componentIds.push(nextSteps[i].component_id);
+      }
+    }
+    return componentIds;
+  }
+
   function priorAttemptFromBlockLabel(nextSteps) {
     return componentIdsInclude(nextSteps, PRIOR_ATTEMPT_COMPONENT) ? true : null;
   }
@@ -140,27 +152,31 @@
     });
     if (!result.ok) {
       breadcrumb("idv-preflight", action + ":" + result.note);
-      return { status: AUTHORIZATION_UNKNOWN, nextSteps: null };
+      return { status: AUTHORIZATION_UNKNOWN, nextSteps: null, componentIds: [] };
     }
     var body = result.body;
     if (!body || typeof body !== "object") {
-      return { status: AUTHORIZATION_UNKNOWN, nextSteps: null };
+      return { status: AUTHORIZATION_UNKNOWN, nextSteps: null, componentIds: [] };
     }
 
     var nextSteps = body.next_steps;
     if (body.status === AUTHORIZATION_STATUS_COMPLETE && (!nextSteps || nextSteps.length === 0)) {
       breadcrumb("idv-preflight", action + ":clear");
-      return { status: AUTHORIZATION_CLEAR, nextSteps: null };
+      return { status: AUTHORIZATION_CLEAR, nextSteps: null, componentIds: [] };
     }
     if (!componentIdsInclude(nextSteps, IDV_REQUIREMENT_COMPONENT)) {
-      breadcrumb("idv-preflight", action + ":other-requirement");
-      return { status: AUTHORIZATION_UNKNOWN, nextSteps: null };
+      var componentIds = componentIdsOf(nextSteps);
+      breadcrumb("idv-preflight", action + ":other-requirement:" + componentIds.join(","));
+      return { status: AUTHORIZATION_OTHER_REQUIREMENT, nextSteps: null, componentIds: componentIds };
     }
-    return { status: AUTHORIZATION_BLOCKED_ON_IDV, nextSteps: nextSteps };
+    return { status: AUTHORIZATION_BLOCKED_ON_IDV, nextSteps: nextSteps, componentIds: [] };
   }
 
   async function blockedReasonForAction(action) {
-    var authorization = await readAuthorization(action);
+    return await blockedReasonForAuthorization(action, await readAuthorization(action));
+  }
+
+  async function blockedReasonForAuthorization(action, authorization) {
     if (authorization.status !== AUTHORIZATION_BLOCKED_ON_IDV) return null;
     var reason = await reasonForBlock(authorization.nextSteps);
     breadcrumb("idv-preflight", action + ":blocked:" + reason);
@@ -176,6 +192,8 @@
 
   window.__zhCoinbaseIdv = {
     blockedReasonForAction: blockedReasonForAction,
+    readAuthorization: readAuthorization,
+    blockedReasonForAuthorization: blockedReasonForAuthorization,
     blockedReasonFromVisibleDom: blockedReasonFromVisibleDom,
     reasonForBlock: reasonForBlock,
     priorAttemptFromVisibleScreen: priorAttemptFromVisibleScreen,
